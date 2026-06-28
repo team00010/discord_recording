@@ -1,70 +1,63 @@
 import process from 'node:process';
-import { createAudioPlayer } from '@discordjs/voice';
+import { AudioPlayerStatus, createAudioPlayer, entersState, generateDependencyReport } from '@discordjs/voice';
 import { Client, Events, GatewayIntentBits } from 'discord.js';
 import { connectToChannel, playSong } from './util/helpers.js';
 
-/**
- * In this example, we are creating a single audio player that plays to a number of voice channels.
- * The audio player will play a single track.
- */
-
-/**
- * Create the audio player. We will use this for all of our connections.
- */
 const player = createAudioPlayer();
 
+player.on('stateChange', (oldState, newState) => {
+	console.log(`[player] ${oldState.status} -> ${newState.status}`);
+});
+
+player.on('error', (error) => {
+	console.error('[player error]', error);
+});
+
 const client = new Client({
-	intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildVoiceStates],
+	intents: [
+		GatewayIntentBits.Guilds,
+		GatewayIntentBits.GuildMessages,
+		GatewayIntentBits.MessageContent,
+		GatewayIntentBits.GuildVoiceStates,
+	],
 });
 
 client.once(Events.ClientReady, async () => {
-	console.log('Ready!');
-
-	/**
-	 * Try to get our song ready to play for when the bot joins a voice channel
-	 */
-	try {
-		await playSong(player, 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3');
-
-		console.log('Ready to play the song!');
-	} catch (error) {
-		/**
-		 * The song isn't ready to play for some reason :(
-		 */
-		console.error(error);
-	}
+	console.log(`Ready as ${client.user?.tag}`);
+	console.log(generateDependencyReport());
 });
 
 client.on(Events.MessageCreate, async (message) => {
-	if (message.author.bot || !message.inGuild() || !message.mentions.has(message.client.user.id)) return;
+	if (message.author.bot || !message.inGuild()) return;
+	if (!message.content.includes('join')) return;
 
-	if (message.content.includes('join')) {
-		if (!message.member?.voice.channel) {
-			await message.reply('Join a voice channel then try again!');
+	const channel = message.member?.voice.channel;
 
-			return;
-		}
+	if (!channel) {
+		await message.reply('Join a voice channel then try again!');
+		return;
+	}
 
-		/**
-		 * The user is in a voice channel, try to connect.
-		 */
-		try {
-			const connection = await connectToChannel(message.member.voice.channel);
+	const permissions = channel.permissionsFor(message.client.user);
 
-			/**
-			 * We have successfully connected! Now we can subscribe our connection to
-			 * the player. This means that the player will play audio in the user's
-			 * voice channel.
-			 */
-			connection.subscribe(player);
+	if (!permissions?.has('Connect') || !permissions?.has('Speak')) {
+		await message.reply('I need Connect and Speak permissions in that voice channel.');
+		return;
+	}
 
-			await message.reply('Playing now!');
-		} catch (error) {
-			/**
-			 * Unable to connect to the voice channel within 30 seconds :(
-			 */
-			console.error(error);
-		}
+	try {
+		const connection = await connectToChannel(channel);
+
+		connection.subscribe(player);
+
+		await playSong(player, 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3');
+
+		await entersState(player, AudioPlayerStatus.Playing, 10_000);
+
+		await message.reply('Playing now!');
+	} catch (error) {
+		console.error('[join/play failed]', error);
+		await message.reply('Failed to join or play audio.');
 	}
 });
 

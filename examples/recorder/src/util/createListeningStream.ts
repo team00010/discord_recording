@@ -5,12 +5,14 @@ import type { User } from 'discord.js';
 import * as prism from 'prism-media';
 
 export async function createListeningStream(receiver: VoiceReceiver, user: User) {
+	console.log('createListeningStream');
 	const opusStream = receiver.subscribe(user.id, {
 		end: {
 			behavior: EndBehaviorType.AfterSilence,
 			duration: 1_000,
 		},
 	});
+	console.log(opusStream);
 
 	const oggStream = new prism.opus.OggLogicalBitstream({
 		opusHead: new prism.opus.OpusHead({
@@ -21,8 +23,10 @@ export async function createListeningStream(receiver: VoiceReceiver, user: User)
 			maxPackets: 10,
 		},
 	});
+	console.log(oggStream);
 
 	const filename = `./recordings/${Date.now()}-${user.id}.ogg`;
+	console.log(filename);
 
 	const out = createWriteStream(filename);
 
